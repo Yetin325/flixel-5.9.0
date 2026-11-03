@@ -56,6 +56,22 @@ class FlxText extends FlxSprite
 	public var size(get, set):Int;
 
 	/**
+	 * 超采样倍率（默认 1 = 关闭）。
+	 *
+	 * 字形按 `size * renderScale` 栅格化，再把 sprite 缩回 `1 / renderScale`：
+	 * 视觉尺寸/排版不变，但 1280x720 画布被窗口放大（例如 1080p 的 1.5 倍）时，
+	 * 文字纹理仍然是 1:1 采样，不会糊。
+	 */
+	public var renderScale(default, set):Float = 1.0;
+
+	/** 逻辑字号（renderScale = 1 时的字号，也是对外 `size` 的值）。 */
+	var _logicalSize:Int = 8;
+
+	/** 逻辑换行宽度/高度；切 renderScale 时要用它重新换算 textField 尺寸。 */
+	var _logicalFieldWidth:Float = 0;
+	var _logicalFieldHeight:Float = 0;
+
+	/**
 	 * A number representing the amount of space that is uniformly distributed
 	 * between all characters. The value specifies the number of pixels that are
 	 * added to the advance after each character.
@@ -216,6 +232,7 @@ class FlxText extends FlxSprite
 	{
 		super(X, Y);
 		if (Size <= 0) Size = 1; //诶哟我去有些神人写的hscript都是什么狗屎代码
+		//傻逼haxe这像素体不是倍数就糊的要命
 
 		if (Text == null || Text == "")
 		{
@@ -234,6 +251,7 @@ class FlxText extends FlxSprite
 		textField.multiline = true;
 		textField.wordWrap = true;
 		_defaultFormat = new TextFormat(null, Size, 0xffffff);
+		_logicalSize = Size;
 		letterSpacing = 0;
 		font = FlxAssets.FONT_DEFAULT;
 		_formatAdjusted = new TextFormat();
@@ -569,6 +587,8 @@ class FlxText extends FlxSprite
 		if (textField == null)
 			return value;
 
+		_logicalFieldWidth = (value > 0) ? value : 0;
+
 		if (value <= 0)
 		{
 			wordWrap = false;
@@ -580,7 +600,7 @@ class FlxText extends FlxSprite
 		{
 			autoSize = false;
 			wordWrap = true;
-			textField.width = value;
+			textField.width = value * renderScale;
 		}
 
 		_regen = true;
@@ -589,18 +609,20 @@ class FlxText extends FlxSprite
 
 	function get_fieldWidth():Float
 	{
-		return (textField != null) ? textField.width : 0;
+		return (textField != null) ? textField.width / renderScale : 0;
 	}
 
 	function get_fieldHeight():Float
 	{
-		return (textField != null) ? textField.height : 0;
+		return (textField != null) ? textField.height / renderScale : 0;
 	}
 
 	function set_fieldHeight(value:Float):Float
 	{
 		if (textField == null)
 			return value;
+
+		_logicalFieldHeight = (value > 0) ? value : 0;
 
 		if (value <= 0)
 		{
@@ -609,7 +631,7 @@ class FlxText extends FlxSprite
 		else
 		{
 			_autoHeight = false;
-			textField.height = value;
+			textField.height = value * renderScale;
 		}
 		_regen = true;
 		return value;
@@ -650,14 +672,42 @@ class FlxText extends FlxSprite
 
 	inline function get_size():Int
 	{
-		return Std.int(_defaultFormat.size);
+		return _logicalSize;
 	}
 
 	function set_size(Size:Int):Int
 	{
-		_defaultFormat.size = Size;
+		if (Size <= 0) Size = 1;
+		_logicalSize = Size;
+		_defaultFormat.size = Std.int(Math.round(Size * renderScale));
 		updateDefaultFormat();
 		return Size;
+	}
+
+	/** 切换超采样倍率：字号/换行宽度按倍率换算，sprite 用 1/倍率 缩放回来。 */
+	function set_renderScale(Value:Float):Float
+	{
+		if (Value <= 0) Value = 1;
+		if (Value == renderScale) return Value;
+
+		renderScale = Value;
+		scale.set(1 / Value, 1 / Value);
+
+		_defaultFormat.size = Std.int(Math.round(_logicalSize * Value));
+		updateDefaultFormat();
+
+		// 换行宽度/高度也要按新倍率换算，否则超采样后 textField 会按旧宽度换行
+		if (textField != null)
+		{
+			if (_logicalFieldWidth > 0 && !autoSize)
+				textField.width = _logicalFieldWidth * Value;
+			if (_logicalFieldHeight > 0 && !_autoHeight)
+				textField.height = _logicalFieldHeight * Value;
+		}
+
+		_regen = true;
+		updateHitbox();
+		return Value;
 	}
 
 	inline function get_letterSpacing():Float
@@ -922,8 +972,12 @@ class FlxText extends FlxSprite
 			// Need to generate a new buffer to store the text graphic
 			final key:String = FlxG.bitmap.getUniqueKey("text");
 			makeGraphic(newWidth, newHeight, FlxColor.TRANSPARENT, false, key);
-			width = Math.ceil(newWidthFloat);
-			height = Math.ceil(newHeightFloat);
+			// 超采样：纹理是 (逻辑尺寸 * renderScale) 大小，对外的 width/height 必须换回逻辑尺寸；
+			// 同时重算 offset/origin，保证左上角仍然停在 (x, y)，而不是随文字长度漂移。
+			width = Math.ceil(newWidthFloat / renderScale);
+			height = Math.ceil(newHeightFloat / renderScale);
+			offset.set(-0.5 * (width - frameWidth), -0.5 * (height - frameHeight));
+			origin.set(frameWidth * 0.5, frameHeight * 0.5);
 			
 			#if FLX_TRACK_GRAPHICS
 			graphic.trackingInfo = 'text($ID, $text)';
