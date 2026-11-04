@@ -64,10 +64,17 @@ class FlxText extends FlxSprite
 	 */
 	public var renderScale(default, set):Float = 1.0;
 
+	/**
+	 * 是否根据当前窗口/舞台缩放自动调整 renderScale。
+	 * 窗口大小改变后（1280→1920 等），文字会自动按新的倍率重新栅格化，避免拉糊。
+	 */
+	public var autoWindowScale:Bool = false;
+
 	/** 逻辑字号（renderScale = 1 时的字号，也是对外 `size` 的值）。 */
 	var _logicalSize:Int = 8;
 
 	/** 逻辑换行宽度/高度；切 renderScale 时要用它重新换算 textField 尺寸。 */
+	/** PsychUI不明原因换字体导致字体非常糊，因此寻找解决办法**/
 	var _logicalFieldWidth:Float = 0;
 	var _logicalFieldHeight:Float = 0;
 
@@ -284,8 +291,48 @@ class FlxText extends FlxSprite
 
 	override public function drawFrame(Force:Bool = false):Void
 	{
+		if (autoWindowScale) syncWindowScale();
 		_regen = _regen || Force;
 		super.drawFrame(_regen);
+	}
+
+	override public function update(elapsed:Float):Void
+	{
+		super.update(elapsed);
+		if (autoWindowScale) syncWindowScale();
+	}
+
+	/** 当前窗口相对 1280x720 设计分辨率的放大倍率（用于超采样文字） */
+	public static function windowTextScale():Float
+	{
+		var s:Float = 1.0;
+		if (FlxG.scaleMode != null && FlxG.scaleMode.scale != null)
+			s = FlxG.scaleMode.scale.y;
+
+		// 某些缩放模式下 scaleMode.scale 还是旧值，直接看舞台/窗口像素宽度更稳
+		if (FlxG.stage != null && FlxG.width > 0)
+		{
+			var stageScale:Float = FlxG.stage.stageWidth / FlxG.width;
+			if (stageScale > s) s = stageScale;
+
+			#if sys
+			if (FlxG.stage.window != null)
+			{
+				var windowScale:Float = FlxG.stage.window.width / FlxG.width;
+				if (windowScale > s) s = windowScale;
+			}
+			#end
+		}
+
+		if (s < 1.0) s = 1.0;
+		else if (s > 3.0) s = 3.0;
+		return s;
+	}
+
+	inline function syncWindowScale():Void
+	{
+		var want:Float = windowTextScale();
+		if (Math.abs(want - renderScale) > 0.02) renderScale = want;
 	}
 
 	/**
@@ -745,6 +792,10 @@ class FlxText extends FlxSprite
 
 		if (Font != null)
 		{
+			// 中文/矢量字体：跟着窗口缩放自动超采样
+			if (Font.indexOf('Lang-ZH') >= 0 || Font.indexOf('lang-zh') >= 0)
+				autoWindowScale = true;
+
 			var newFontName:String = Font;
 			if (FlxG.assets.exists(Font, FONT))
 			{
