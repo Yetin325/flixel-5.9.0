@@ -1,6 +1,8 @@
 package flixel.graphics.tile;
 
 import flixel.FlxCamera;
+import flixel.FlxG;
+import flixel.graphics.FlxGraphic;
 import flixel.graphics.frames.FlxFrame;
 import flixel.graphics.tile.FlxDrawBaseItem.FlxDrawItemType;
 import flixel.system.FlxAssets.FlxShader;
@@ -12,6 +14,13 @@ import openfl.Vector;
 class FlxDrawQuadsItem extends FlxDrawBaseItem<FlxDrawQuadsItem>
 {
 	static inline var VERTICES_PER_QUAD = #if (openfl >= "8.5.0") 4 #else 6 #end;
+	static inline var MAX_REPORTED_DEAD_GRAPHICS:Int = 64;
+
+	static var _reportedDeadKeys:Map<String, Bool> = null;
+	static var _reportedDeadCount:Int = 0;
+
+	/** Total invalid quad batches dropped since boot (useful in diagnostics). */
+	public static var droppedBatchCount(default, null):Int = 0;
 
 	public var shader:FlxShader;
 
@@ -114,10 +123,13 @@ class FlxDrawQuadsItem extends FlxDrawBaseItem<FlxDrawQuadsItem>
 	{
 		if (rects.length == 0)
 			return;
-		
-		// TODO: catch this error when the dev actually messes up, not in the draw phase
-		if (shader == null && graphics.isDestroyed)
-			throw 'Attempted to render an invalid FlxDrawItem, did you destroy a cached sprite?';
+
+		if (isBackingGraphicDead())
+		{
+			reportDeadBackingGraphic();
+			dropBatch();
+			return;
+		}
 		
 		final shader = shader != null ? shader : graphics.shader;
 		shader.bitmap.input = graphics.bitmap;
@@ -139,6 +151,72 @@ class FlxDrawQuadsItem extends FlxDrawBaseItem<FlxDrawQuadsItem>
 		camera.canvas.graphics.beginShaderFill(shader);
 		camera.canvas.graphics.drawQuads(rects, null, transforms);
 		super.render(camera);
+	}
+
+	inline function isBackingGraphicDead():Bool
+	{
+		if (graphics == null || graphics.isDestroyed)
+			return true;
+		if (graphics.bitmap == null)
+			return true;
+		return false;
+	}
+
+	/**
+	 * Clears this batch while keeping `next` / `nextTyped` intact so `FlxCamera.render()`
+	 * continues walking the rest of the frame's draw stack.
+	 */
+	function dropBatch():Void
+	{
+		droppedBatchCount++;
+		rects.length = 0;
+		transforms.length = 0;
+		alphas.splice(0, alphas.length);
+		if (colorMultipliers != null)
+			colorMultipliers.splice(0, colorMultipliers.length);
+		if (colorOffsets != null)
+			colorOffsets.splice(0, colorOffsets.length);
+		graphics = null;
+	}
+
+	function reportDeadBackingGraphic():Void
+	{
+		if (_reportedDeadCount >= MAX_REPORTED_DEAD_GRAPHICS)
+			return;
+		if (_reportedDeadKeys == null)
+			_reportedDeadKeys = new Map<String, Bool>();
+
+		var keyLabel:String = '<null>';
+		var w:Int = 0;
+		var h:Int = 0;
+		if (graphics != null)
+		{
+			if (graphics.key != null)
+				keyLabel = graphics.key;
+			else if (graphics.destroyedKey != null)
+				keyLabel = graphics.destroyedKey;
+			else if (graphics.assetsKey != null)
+				keyLabel = graphics.assetsKey;
+			else
+				keyLabel = '<unnamed>';
+
+			w = graphics.width;
+			h = graphics.height;
+		}
+
+		var dedupKey:String = '$keyLabel|${w}x${h}';
+		if (_reportedDeadKeys.exists(dedupKey))
+			return;
+		_reportedDeadKeys.set(dedupKey, true);
+		_reportedDeadCount++;
+
+		var detail:String = 'graphic="$keyLabel", ${w}x${h}';
+		if (graphics != null)
+			detail += ', isDestroyed=${graphics.isDestroyed}, useCount=${graphics.useCount}, persist=${graphics.persist}';
+
+		var msg:String = '[FlxDrawQuadsItem] Dropped invalid quad batch ($detail)';
+		trace(msg);
+		FlxG.log.warn(msg);
 	}
 
 	inline function setParameterValue(parameter:ShaderParameter<Bool>, value:Bool):Void
