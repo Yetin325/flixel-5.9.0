@@ -887,12 +887,14 @@ class FlxSprite extends FlxObject
 	{
 		if (_frame == null)
 			loadGraphic("flixel/images/logo/default.png");
-		else if (graphic != null && graphic.isDestroyed)
+		else if ((graphic != null && graphic.isDestroyed) || (_frame.parent != null && _frame.parent.isDestroyed))
 		{
 			// switch graphic but log and preserve size
 			final width = this.width;
 			final height = this.height;
-			FlxG.log.error('Cannot render a destroyed graphic, the placeholder image will be used instead');
+			final badGraphic = (graphic != null && graphic.isDestroyed) ? graphic : _frame.parent;
+			final badKey = (badGraphic != null && badGraphic.destroyedKey != null) ? badGraphic.destroyedKey : '<unnamed>';
+			FlxG.log.error('Cannot render a destroyed graphic ($badKey), the placeholder image will be used instead');
 			loadGraphic("flixel/images/logo/default.png");
 			this.width = width;
 			this.height = height;
