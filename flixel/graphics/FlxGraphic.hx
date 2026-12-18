@@ -267,6 +267,12 @@ class FlxGraphic implements IFlxDestroyable
 	public var key(default, null):String;
 
 	/**
+	 * Preserves the last cache/asset key across `destroy()` so render diagnostics
+	 * can still identify which graphic was destroyed.
+	 */
+	public var destroyedKey(default, null):String = null;
+
+	/**
 	 * The cached `BitmapData` object.
 	 */
 	public var bitmap(default, set):BitmapData;
@@ -475,6 +481,9 @@ class FlxGraphic implements IFlxDestroyable
 	 */
 	public function destroy():Void
 	{
+		if (destroyedKey == null)
+			destroyedKey = (key != null) ? key : assetsKey;
+
 		bitmap = FlxDestroyUtil.dispose(bitmap);
 
 		shader = null;
