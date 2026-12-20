@@ -343,10 +343,13 @@ class FlxFrame implements IFlxDestroyable
 
 	inline function fillBlitMatrix(mat:FlxMatrix):FlxMatrix
 	{
-		mat.a = blitMatrix[0];
-		mat.b = blitMatrix[1];
-		mat.c = blitMatrix[2];
-		mat.d = blitMatrix[3];
+		// Resolve bitmap density when painting so the logical cache survives a texture resize.
+		var scaleX = 1 / parent.textureScaleX;
+		var scaleY = 1 / parent.textureScaleY;
+		mat.a = blitMatrix[0] * scaleX;
+		mat.b = blitMatrix[1] * scaleX;
+		mat.c = blitMatrix[2] * scaleY;
+		mat.d = blitMatrix[3] * scaleY;
 		mat.tx = blitMatrix[4];
 		mat.ty = blitMatrix[5];
 		return mat;
@@ -371,7 +374,7 @@ class FlxFrame implements IFlxDestroyable
 		if (type == FlxFrameType.EMPTY)
 			return bmd;
 
-		if (angle == FlxFrameAngle.ANGLE_0)
+		if (angle == FlxFrameAngle.ANGLE_0 && !parent.isTextureScaled)
 		{
 			offset.copyToFlash(_point);
 			if (point != null)
@@ -478,8 +481,8 @@ class FlxFrame implements IFlxDestroyable
 	 */
 	inline function getDrawFrameRect(mat:FlxMatrix, rect:Rectangle):Rectangle
 	{
-		final p1 = FlxPoint.weak(frame.x, frame.y);
-		final p2 = FlxPoint.weak(frame.right, frame.bottom);
+		final p1 = FlxPoint.weak(frame.x * parent.textureScaleX, frame.y * parent.textureScaleY);
+		final p2 = FlxPoint.weak(frame.right * parent.textureScaleX, frame.bottom * parent.textureScaleY);
 
 		p1.transform(mat);
 		p2.transform(mat);
@@ -740,6 +743,101 @@ class FlxFrame implements IFlxDestroyable
 
 		return frame = value;
 	}
+
+	public function overlaps(rect:FlxRect)
+	{
+		rect.x += frame.x - offset.x;
+		rect.y += frame.y - offset.y;
+		final result = rect.overlaps(frame);
+		rect.x -= frame.x - offset.x;
+		rect.y -= frame.y - offset.y;
+		return result;
+	}
+
+	public function contains(rect:FlxRect)
+	{
+		rect.x += frame.x - offset.x;
+		rect.y += frame.y - offset.y;
+		final result = frame.contains(rect);
+		rect.x -= frame.x - offset.x;
+		rect.y -= frame.y - offset.y;
+		return result;
+	}
+
+	public function isContained(rect:FlxRect)
+	{
+		rect.x += frame.x - offset.x;
+		rect.y += frame.y - offset.y;
+		final result = rect.contains(frame);
+		rect.x -= frame.x - offset.x;
+		rect.y -= frame.y - offset.y;
+		return result;
+	}
+
+	public function clip(rect:FlxRect)
+	{
+		// no need to make all calculations if original frame is empty...
+		if (type == FlxFrameType.EMPTY)
+			return this;
+		
+		final clippedRect = FlxRect.get(0, 0, frame.width, frame.height);
+		if (angle != FlxFrameAngle.ANGLE_0)
+		{
+			clippedRect.width = frame.height;
+			clippedRect.height = frame.width;
+		}
+		
+		rect.offset(-offset.x, -offset.y);
+		final frameRect:FlxRect = clippedRect.intersection(rect);
+		rect.offset(offset.x, offset.y);
+		clippedRect.put();
+		
+		if (frameRect.isEmpty)
+		{
+			type = FlxFrameType.EMPTY;
+			frame.set(0, 0, 0, 0);
+			offset.set(0, 0);
+		}
+		else
+		{
+			type = FlxFrameType.REGULAR;
+			offset.add(frameRect.x, frameRect.y);
+			
+			if (angle != FlxFrameAngle.ANGLE_0)
+			{
+				final p1 = FlxPoint.weak(frameRect.x, frameRect.y);
+				final p2 = FlxPoint.weak(frameRect.right, frameRect.bottom);
+				
+				_matrix.identity();
+				
+				if (angle == FlxFrameAngle.ANGLE_NEG_90)
+				{
+					_matrix.rotateByPositive90();
+					_matrix.translate(frame.width, 0);
+				}
+				else if (angle == FlxFrameAngle.ANGLE_90)
+				{
+					_matrix.rotateByNegative90();
+					_matrix.translate(0, frame.height);
+				}
+				
+				p1.transform(_matrix);
+				p2.transform(_matrix);
+				frameRect.fromTwoPoints(p1, p2);
+			}
+			
+			frameRect.offset(frame.x, frame.y);
+			frame.copyFrom(frameRect);
+			cacheFrameMatrix();
+		}
+		
+		updateUV();
+		
+		frameRect.put();
+		return this;
+	}
+
+function updateUV():Void { if(frame!=null) uv.set(frame.x/parent.width,frame.y/parent.height,frame.right/parent.width,frame.bottom/parent.height); }
 }
 
 /**

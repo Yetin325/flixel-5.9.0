@@ -341,7 +341,7 @@ import openfl.geom.Point;
 	 * @param   p  Any Point.
 	 * @return  A reference to the altered point parameter.
 	 */
-	public overload inline extern function add(p:Point):FlxPoint return this.add(p.x, p.y);
+	public overload inline extern function add(p:Point):FlxPoint return this.set(this.x+p.x,this.y+p.y);
 	#else
 	public inline function add(x:Float = 0, y:Float = 0):FlxPoint
 	{
@@ -1443,6 +1443,24 @@ import openfl.geom.Point;
 	{
 		return -x;
 	}
+
+	public static inline var EPSILON_LENGTH:Float = EPSILON * FlxMath.SQUARE_ROOT_OF_TWO;
+
+	public inline function setXY(n:Float):FlxPoint return this.setXY(n);
+
+	public inline function addFromFlash(p:Point):FlxPoint return this.set(this.x+p.x,this.y+p.y);
+
+	public inline function subtractToFlash(p:Point):Point return this.subtractToFlash(p);
+
+	public inline function scaleFromFlash(p:Point):FlxPoint return this.set(this.x*p.x,this.y*p.y);
+
+	public inline function scaleToFlash(p:Point):Point return this.scaleToFlash(p);
+
+	public inline function dotProductXY(x:Float, y:Float):Float return this.dotProductXY(x, y);
+
+	public inline function perpProductXY(x:Float, y:Float):Float return this.perpProductXY(x, y);
+
+public inline function distanceSquaredTo(x:Float,y:Float):Float return this.distanceSquaredTo(x,y);
 }
 
 /**
@@ -1803,6 +1821,14 @@ class FlxBasePoint implements IFlxPooled
 
 	function get_ly():Float return asFlxPoint().ly;
 	#end
+
+public inline function setXY(n:Float):FlxPoint return set(n,n);
+ public inline function subtractToFlash(p:Point):Point {p.x-=x;p.y-=y;return p;}
+ public inline function scaleToFlash(p:Point):Point {p.x*=x;p.y*=y;return p;}
+ public inline function dotProductXY(x:Float,y:Float):Float return this.x*x+this.y*y;
+ public inline function perpProductXY(x:Float,y:Float):Float return this.x*y-this.y*x;
+ public inline function distanceSquaredTo(x:Float,y:Float):Float {var dx=this.x-x,dy=this.y-y;return dx*dx+dy*dy;}
+
 }
 
 

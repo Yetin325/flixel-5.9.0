@@ -1,9 +1,13 @@
 package flixel;
 
+
+import openfl.display3D.Context3DWrapMode;
+
 import flixel.FlxBasic.IFlxBasic;
 import flixel.animation.FlxAnimationController;
 import flixel.graphics.FlxGraphic;
 import flixel.graphics.frames.FlxFrame;
+import flixel.graphics.frames.FlxImageFrame;
 import flixel.graphics.frames.FlxFramesCollection;
 import flixel.graphics.frames.FlxTileFrames;
 #if CODENAME_ENGINE_COMPAT
@@ -574,11 +578,6 @@ class FlxSprite extends FlxObject
 		if (graph == null)
 			return this;
 
-		if (graph.bitmap.graphicScale != 1) {
-			graphicScale.set(1/graph.bitmap.graphicScale, 1/graph.bitmap.graphicScale);
-			canIgoreScaleCheck = true;
-		}
-
 		if (frameWidth == 0)
 		{
 			frameWidth = animated ? graph.height : graph.width;
@@ -626,21 +625,17 @@ class FlxSprite extends FlxObject
 		if (brushGraphic == null)
 			return this;
 
-		var brush:BitmapData = brushGraphic.bitmap;
+		var brushWidth = brushGraphic.width;
+		var brushHeight = brushGraphic.height;
 		var key:String = brushGraphic.key;
 
 		if (Frame >= 0)
 		{
 			// we assume that source graphic has one row frame animation with equal width and height
-			var brushSize:Int = brush.height;
-			var framesNum:Int = Std.int(brush.width / brushSize);
+			var framesNum = Std.int(brushWidth / brushHeight);
 			Frame = (framesNum > Frame || framesNum == 0) ? Frame : (Frame % framesNum);
 			key += ":" + Frame;
-
-			var full:BitmapData = brush;
-			brush = new BitmapData(brushSize, brushSize, true, FlxColor.TRANSPARENT);
-			_flashRect.setTo(Frame * brushSize, 0, brushSize, brushSize);
-			brush.copyPixels(full, _flashRect, _flashPointZero);
+			brushWidth = brushHeight;
 		}
 
 		key += ":" + Rotations + ":" + AutoBuffer;
@@ -649,7 +644,16 @@ class FlxSprite extends FlxObject
 		var tempGraph:FlxGraphic = FlxG.bitmap.get(key);
 		if (tempGraph == null)
 		{
+			var region = Frame >= 0 ? FlxRect.weak(Frame * brushHeight, 0, brushWidth, brushHeight) : null;
+			var brush = brushGraphic.bitmap;
+			if (region != null || brushGraphic.isTextureScaled)
+			{
+				var target = region != null ? new BitmapData(brushWidth, brushHeight, true, FlxColor.TRANSPARENT) : null;
+				brush = FlxImageFrame.fromGraphic(brushGraphic, region).frame.paint(target);
+			}
 			var bitmap:BitmapData = FlxBitmapDataUtil.generateRotations(brush, Rotations, AntiAliasing, AutoBuffer);
+			if (brush != brushGraphic.bitmap)
+				brush.dispose();
 			tempGraph = FlxGraphic.fromBitmapData(bitmap, false, key);
 		}
 		
@@ -657,15 +661,15 @@ class FlxSprite extends FlxObject
 		tempGraph.trackingInfo = 'loadRotatedGraphic($ID, $Rotations, $Frame, $AntiAliasing, $AutoBuffer)';
 		#end
 		
-		var max:Int = (brush.height > brush.width) ? brush.height : brush.width;
+		var max = brushHeight > brushWidth ? brushHeight : brushWidth;
 		max = AutoBuffer ? Std.int(max * 1.5) : max;
 
 		frames = FlxTileFrames.fromGraphic(tempGraph, FlxPoint.get(max, max));
 
 		if (AutoBuffer)
 		{
-			width = brush.width;
-			height = brush.height;
+			width = brushWidth;
+			height = brushHeight;
 			centerOffsets();
 		}
 
@@ -705,6 +709,42 @@ class FlxSprite extends FlxObject
 	}
 
 	/**
+	 * 【NovaFlare】程序化生成位图的像素密度（默认 1.0 = 原版行为）。
+	 *
+	 * 设为 N(>1) 后，`makeGraphic()` 生成的位图按 N 倍分辨率光栅化，
+	 * 但 `frame.sourceSize` / `frameWidth` 仍保持调用方传入的逻辑尺寸，
+	 * 由 `FlxFrame.tileMatrix` 在绘制时缩回 —— 因此 `width` / `scale` /
+	 * `offset` / `origin` 的对外语义完全不变，调用方代码无需改动。
+	 *
+	 * 用途：NF 的逻辑分辨率是 1280x720，全屏到 1920 时画面被整体放大 1.5 倍，
+	 * 程序化生成的纯色块/边框/圆角会因此发虚。提高像素密度后，
+	 * 屏幕上的采样由"放大 1.5 倍"变成"缩小 0.75 倍"，边缘恢复锐利。
+	 */
+	public static var pixelDensity:Float = 1.0;
+
+	/**
+	 * 【NovaFlare】把 frame 的逻辑尺寸设为 (w, h)，而位图保持其实际分辨率。
+	 * 配合 `pixelDensity` 使用，让"高分辨率位图 + 逻辑尺寸"两者解耦。
+	 */
+	public function applyLogicalFrameSize(w:Float, h:Float):Void
+	{
+		if (frame == null || w <= 0 || h <= 0)
+			return;
+
+		@:privateAccess {
+			frame.sourceSize.set(w, h);
+			frame.cacheFrameMatrix();
+		}
+
+		frameWidth = Std.int(w);
+		frameHeight = Std.int(h);
+		_halfSize.set(0.5 * frameWidth, 0.5 * frameHeight);
+		resetSize();
+		width = Math.abs(scale.x) * frameWidth;
+		height = Math.abs(scale.y) * frameHeight;
+	}
+
+	/**
 	 * This function creates a flat colored rectangular image dynamically.
 	 *
 	 * HaxeFlixel's graphic caching system keeps track of loaded image data.
@@ -728,6 +768,23 @@ class FlxSprite extends FlxObject
 	 */
 	public function makeGraphic(width:Int, height:Int, color = FlxColor.WHITE, unique = false, ?key:String):FlxSprite
 	{
+		// 【NovaFlare】按 pixelDensity 超采样：位图放大，逻辑尺寸不变
+		final density:Float = pixelDensity;
+		if (density != 1.0 && width > 0 && height > 0)
+		{
+			final bw:Int = Math.ceil(width * density);
+			final bh:Int = Math.ceil(height * density);
+			var hiGraph:FlxGraphic = FlxG.bitmap.create(bw, bh, color, unique, key);
+			frames = hiGraph.imageFrame;
+			applyLogicalFrameSize(width, height);
+
+			#if FLX_TRACK_GRAPHICS
+			hiGraph.trackingInfo = 'makeGraphic($ID, ${color.toHexString()}, x$density)';
+			#end
+
+			return this;
+		}
+
 		var graph:FlxGraphic = FlxG.bitmap.create(width, height, color, unique, key);
 		frames = graph.imageFrame;
 		
@@ -930,7 +987,7 @@ class FlxSprite extends FlxObject
 		{
 			var graphicsShader:FlxGraphicsShader = cast shader;
 			if (FlxCamera.supportsCNEShaderSizing(graphicsShader))
-				graphicsShader.setCamSize(_frame.frame.x, _frame.frame.y, _frame.frame.width, _frame.frame.height);
+				graphicsShader.setFrameCamSize(_frame);
 		}
 		#end
 
@@ -1772,8 +1829,6 @@ class FlxSprite extends FlxObject
 	/**
 	 * for skip check scale when set frames at LoadGraphic() function
 	 */
-	var canIgoreScaleCheck:Bool = false;
-
 	/**
 	 * Frames setter. Used by `loadGraphic` methods, but you can load generated frames yourself
 	 * (this should be even faster since engine doesn't need to do bunch of additional stuff).
@@ -1799,32 +1854,10 @@ class FlxSprite extends FlxObject
 			animation.frameIndex = 0;
 			graphicLoaded();
 
-			// 检查是否需要应用缩放
-			if (Frames.graphicScale != 1.0 || canIgoreScaleCheck)
-			{
-				// 重置 graphicScale，确保从 Frames 获取的值不会导致累积或错误
-				if (graphicScale == null)
-					graphicScale = FlxPoint.get();
-				
-				if (!canIgoreScaleCheck) {
-					// 计算缩放值
-					var scaleVal = 1 / Frames.graphicScale;
-					// 仅在值实际改变时设置，避免不必要的脏标记
-					if (graphicScale.x != scaleVal || graphicScale.y != scaleVal)
-					{
-						graphicScale.set(scaleVal, scaleVal);
-						
-						// 更新附加位移
-						additionalX = frameWidth * (graphicScale.x - 1) / 2;
-						additionalY = frameHeight * (graphicScale.y - 1) / 2;
-					}
-				} else {
-					additionalX = frameWidth * (graphicScale.x - 1) / 2;
-					additionalY = frameHeight * (graphicScale.y - 1) / 2;
-				}
-
-				canIgoreScaleCheck = false;
-			}
+			var frameScale = 1 / Frames.graphicScale;
+			graphicScale.set(frameScale, frameScale);
+			additionalX = frameWidth * (frameScale - 1) / 2;
+			additionalY = frameHeight * (frameScale - 1) / 2;
 		}
 		else
 		{
@@ -1916,6 +1949,19 @@ class FlxSprite extends FlxObject
 			return doFlipY != animation.curAnim.flipY;
 		}
 		return doFlipY;
+	}
+
+    public var wrapMode:Context3DWrapMode;
+
+	@:haxe.warning("-WDeprecated")
+	public function hasColorTransform()
+	{
+		return useColorTransform || hasColorTransformRaw();
+	}
+
+	function hasColorTransformRaw()
+	{
+		return alpha != 1 || color.rgb != 0xffffff || colorTransform.hasRGBAOffsets();
 	}
 }
 

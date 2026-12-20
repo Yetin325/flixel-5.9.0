@@ -24,7 +24,7 @@ class FlxDrawTrianglesItem extends FlxDrawBaseItem<FlxDrawTrianglesItem>
 	static var rect:FlxRect = FlxRect.get();
 
 	#if !flash
-	public var shader:FlxShader;
+	
 	var alphas:Array<Float>;
 	var colorMultipliers:Array<Float>;
 	var colorOffsets:Array<Float>;
@@ -390,4 +390,17 @@ class FlxDrawTrianglesItem extends FlxDrawBaseItem<FlxDrawTrianglesItem>
 	{
 		return Std.int(indices.length / 3);
 	}
+
+public var culling:TriangleCulling=NONE;
+ public function addColoredTriangles(vertices:DrawData<Float>,indices:DrawData<Int>,uvtData:DrawData<Float>,?colors:DrawData<Int>,?position:FlxPoint,?cameraBounds:FlxRect,?transforms:Array<ColorTransform>):Void {
+  #if !flash var before=alphas.length; #end
+  addTriangles(vertices,indices,uvtData,colors,position,cameraBounds,transforms!=null&&transforms.length>0?transforms[0]:null);
+  #if !flash
+  if(transforms!=null&&transforms.length>0) for(i in before...alphas.length) {
+   var c=transforms[indices[i-before]%transforms.length]; if(c==null) c=FlxDrawBaseItem.colorIdentity; alphas[i]=c.alphaMultiplier;
+   if(colored||hasColorOffsets) { var k=i*4; colorMultipliers[k]=c.redMultiplier; colorMultipliers[k+1]=c.greenMultiplier; colorMultipliers[k+2]=c.blueMultiplier; colorMultipliers[k+3]=1;
+    colorOffsets[k]=c.redOffset; colorOffsets[k+1]=c.greenOffset; colorOffsets[k+2]=c.blueOffset; colorOffsets[k+3]=c.alphaOffset; }
+  }
+  #end
+ }
 }
