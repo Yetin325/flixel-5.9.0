@@ -129,6 +129,10 @@ class FlxGame extends Sprite
 	 */
 	var _total:Int = 0;
 	/**
+	 * High-resolution timestamp (ms) at the last update call for sub-ms `_elapsedMS`.
+	 */
+	var _lastUpdateTicks:Float = -1.0;
+	/**
 	 * Ticks at the last draw call for computing drawElapsed.
 	 */
 	var _lastDrawTicks:Float = -1.0;
@@ -715,7 +719,22 @@ class FlxGame extends Sprite
 	function onEnterUpdate(_):Void
 	{
 		ticks = getTicks();
+		#if lime
+		var nowPrecise:Float = lime.system.System.getTimerNano();
+		if (_lastUpdateTicks < 0)
+		{
+			_elapsedMS = ticks - _total;
+		}
+		else
+		{
+			_elapsedMS = nowPrecise - _lastUpdateTicks;
+			if (_elapsedMS < 0)
+				_elapsedMS = 0;
+		}
+		_lastUpdateTicks = nowPrecise;
+		#else
 		_elapsedMS = ticks - _total;
+		#end
 		_total = ticks;
 
 		#if FLX_SOUND_TRAY
@@ -850,6 +869,12 @@ class FlxGame extends Sprite
 		#end
 
 		FlxG.signals.postStateSwitch.dispatch();
+		#if lime
+		_lastUpdateTicks = lime.system.System.getTimerNano();
+		#else
+		_lastUpdateTicks = -1.0;
+		#end
+		_lastDrawTicks = -1.0;
 	}
 
 	function gameStart():Void
