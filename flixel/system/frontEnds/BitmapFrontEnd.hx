@@ -46,6 +46,10 @@ class BitmapFrontEnd
 
 	var _lastUniqueKeyIndex:Int = 0;
 
+	#if FLX_OPENGL_AVAILABLE
+	var _maxTextureSize:Int = -1;
+	#end
+
 	#if CODENAME_ENGINE_COMPAT
 	/**
 	 * Whether the bitmap cache is between two state generations.
@@ -81,6 +85,9 @@ class BitmapFrontEnd
 	 */
 	public function onContext():Void
 	{
+		#if FLX_OPENGL_AVAILABLE
+		_maxTextureSize = -1;
+		#end
 		for (key in _cache.keys())
 		{
 			var obj = _cache.get(key);
@@ -505,9 +512,19 @@ class BitmapFrontEnd
 	#if FLX_OPENGL_AVAILABLE
 	function get_maxTextureSize():Int
 	{
-		if (FlxG.stage.window.context.attributes.hardware)
-			return cast GL.getParameter(GL.MAX_TEXTURE_SIZE);
-		
+		if (_maxTextureSize >= 0)
+			return _maxTextureSize;
+
+		if (FlxG.stage != null && FlxG.stage.window != null && FlxG.stage.window.context != null && FlxG.stage.window.context.attributes.hardware)
+		{
+			var size:Int = cast GL.getParameter(GL.MAX_TEXTURE_SIZE);
+			if (size > 0)
+			{
+				_maxTextureSize = size;
+				return size;
+			}
+		}
+
 		return -1;
 	}
 	#end

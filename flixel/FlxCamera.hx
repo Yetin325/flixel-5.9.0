@@ -780,7 +780,7 @@ class FlxCamera extends FlxBasic
 		{
 			itemToReturn = _storageTilesHead;
 			var newHead = _storageTilesHead.nextTyped;
-			itemToReturn.reset();
+			itemToReturn.nextTyped = null;
 			_storageTilesHead = newHead;
 		}
 		else
@@ -872,7 +872,7 @@ class FlxCamera extends FlxBasic
 		{
 			itemToReturn = _storageTrianglesHead;
 			var newHead:FlxDrawTrianglesItem = _storageTrianglesHead.nextTyped;
-			itemToReturn.reset();
+			itemToReturn.nextTyped = null;
 			_storageTrianglesHead = newHead;
 		}
 		else

@@ -284,6 +284,7 @@ class FlxText extends FlxSprite
 		_font = null;
 		_defaultFormat = null;
 		_formatAdjusted = null;
+		_borderPixels = FlxDestroyUtil.dispose(_borderPixels);
 		_shadowOffset = FlxDestroyUtil.put(_shadowOffset);
 		_graphicOffset = FlxDestroyUtil.put(_graphicOffset);
 		super.destroy();
@@ -1034,6 +1035,9 @@ class FlxText extends FlxSprite
 			graphic.trackingInfo = 'text($ID, $text)';
 			#end
 			
+			if (_borderPixels != null)
+				_borderPixels = FlxDestroyUtil.dispose(_borderPixels);
+
 			if (_hasBorderAlpha)
 				_borderPixels = graphic.bitmap.clone();
 
